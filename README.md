@@ -158,17 +158,29 @@ Under `~/Library/Application Support/Hangar 3-5/`, SQLite keeps up to 10,080 sam
 
 Run one installation per user. If the state folder cannot yet be created, the fallback lock only coordinates processes from the same installation. If the first database write fails before tables exist, history commands can report a missing table until the first successful save. If you remove the state folder while monitoring, restart the watcher to resume history.
 
-## Development
+## Development and testing
 
-Run on macOS with Python 3.11 or newer. Linting requires Ruff and building the wheel requires uv. Omit `--live` for offline evaluations. The [synthetic Collector check](integrations/openobserve/README.md#verify-without-a-server) also requires a local Collector Contrib binary.
+Use macOS with uv 0.13.9 and Make. The development environment uses Python 3.11.15
+from `.python-version` and locked tools from `uv.lock`. The CLI supports Python 3.11+.
 
 ```sh
-python3 -m unittest -v
-python3 -m evals.disk
-python3 -m evals.growth
-ruff check hangar tests evals macos
-uv build --wheel
+make setup
+make check
+make wheel
 ```
+
+Run `make lint` for Ruff, formatting and ty, `make test` for the unit suite or
+`make eval` for both offline evaluations. The ty baseline records nine existing
+diagnostics. Resolve them incrementally and avoid adding new exceptions.
+The [synthetic Collector check](integrations/openobserve/README.md#verify-without-a-server)
+requires Collector Contrib 0.159.0.
+
+GitHub Actions checks each pull request and push to main. Linux runs static checks,
+the synthetic Collector test and a wheel build with both installed commands tested
+outside the checkout. Standard hosted macOS runs the full suite, offline evaluations,
+Swift compilation and launch agent validation. Neither job needs a login, signing
+identity or live gateway. Local signing and installation remain separate because
+the optional exporter uses your gateway configuration and local Python runtime.
 
 The tests replay synthetic pressure, sleep, recovery and failed writes. A temporary database with a one-page SQLite limit exercises disk exhaustion without consuming the rest of your drive. No test requires a model or a server.
 
