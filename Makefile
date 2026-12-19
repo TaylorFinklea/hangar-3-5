@@ -4,8 +4,8 @@ setup:
 	uv sync --locked
 
 lint:
-	uv run --locked ruff check hangar tests evals macos
-	uv run --locked ruff format --check hangar tests evals macos
+	uv run --locked ruff check hangar tests evals macos .github/check_release.py
+	uv run --locked ruff format --check hangar tests evals macos .github/check_release.py
 	uv run --locked ty check --python-version 3.11 --python-platform darwin --baseline .github/ty-baseline.json hangar
 
 test:
