@@ -1,0 +1,197 @@
+{
+  "version": 8,
+  "folder_id": "default",
+  "title": "Hangar 3-5",
+  "description": "Local disk capacity and incident history for one Mac.",
+  "defaultDatetimeDuration": {
+    "type": "relative",
+    "relativeTimePeriod": "24h"
+  },
+  "tabs": [
+    {
+      "tabId": "capacity",
+      "name": "Capacity",
+      "panels": [
+        {
+          "id": "free_bytes",
+          "type": "line",
+          "title": "Available disk space",
+          "description": "Lowest free space per sample timestamp. This measurement drives alerts.",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes"
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp AS ts, min(value) AS available FROM \"hangar_disk_free_bytes\" WHERE telemetry_synthetic = 'false' GROUP BY ts ORDER BY ts ASC",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "hangar_disk_free_bytes",
+                "stream_type": "metrics",
+                "x": [
+                  {
+                    "label": "ts",
+                    "alias": "ts",
+                    "column": "ts",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "available",
+                    "alias": "available",
+                    "column": "available",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "z": [],
+                "filter": {
+                  "type": "list",
+                  "values": [],
+                  "logicalOperator": "AND",
+                  "filterType": "list"
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 96,
+            "h": 24,
+            "i": 1
+          }
+        },
+        {
+          "id": "important_bytes",
+          "type": "line",
+          "title": "Important usage estimate",
+          "description": "Lowest macOS estimate per sample timestamp. May include reclaimable space.",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes"
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp AS ts, min(value) AS estimate FROM \"hangar_disk_important_bytes\" WHERE telemetry_synthetic = 'false' GROUP BY ts ORDER BY ts ASC",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "hangar_disk_important_bytes",
+                "stream_type": "metrics",
+                "x": [
+                  {
+                    "label": "ts",
+                    "alias": "ts",
+                    "column": "ts",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "estimate",
+                    "alias": "estimate",
+                    "column": "estimate",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "z": [],
+                "filter": {
+                  "type": "list",
+                  "values": [],
+                  "logicalOperator": "AND",
+                  "filterType": "list"
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 96,
+            "h": 24,
+            "i": 2
+          }
+        }
+      ]
+    },
+    {
+      "tabId": "incidents",
+      "name": "Incidents",
+      "panels": [
+        {
+          "id": "transition",
+          "type": "table",
+          "title": "Incident history · 0 resolved · 1 warning · 2 high · 3 critical",
+          "description": "Highest transition per recorded second, newest first. Replays do not add events.",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom"
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp AS ts, max(value) AS severity FROM \"hangar_disk_transition\" WHERE telemetry_synthetic = 'false' GROUP BY ts ORDER BY ts DESC",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "hangar_disk_transition",
+                "stream_type": "metrics",
+                "x": [
+                  {
+                    "label": "ts",
+                    "alias": "ts",
+                    "column": "ts",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "severity",
+                    "alias": "severity",
+                    "column": "severity",
+                    "type": "raw",
+                    "color": null
+                  }
+                ],
+                "z": [],
+                "filter": {
+                  "type": "list",
+                  "values": [],
+                  "logicalOperator": "AND",
+                  "filterType": "list"
+                }
+              },
+              "config": {
+                "promql_legend": ""
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 192,
+            "h": 24,
+            "i": 3
+          }
+        }
+      ]
+    }
+  ]
+}

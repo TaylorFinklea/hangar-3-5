@@ -1,0 +1,26 @@
+__pycache__/
+.venv/
+.ruff_cache/
+dist/
+*.egg-info/
+.DS_Store
+
+# Local planning and runtime data
+.docs/
+.tickets/
+.harness/
+.env
+.env.*
+*.sqlite3*
+*.log
+*.app/
+*.p12
+*.key
+*.pem
+*.mobileprovision
+export.json
+*.plist
+.pytest_cache/
+.mypy_cache/
+build/
+.venv-export/

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "hangar-3-5"
+version = "1.6.0"
+description = "Local disk and health monitoring for macOS"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+hangar-3-5 = "hangar.__main__:main"
+hangar-export = "hangar.export:main"
+
+[tool.uv.build-backend]
+module-name = "hangar"
+module-root = ""
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E","F","I","B","UP"]

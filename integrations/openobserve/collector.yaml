@@ -1,0 +1,65 @@
+# Standalone loopback test only. The file sink represents the sanitized handoff.
+receivers:
+  otlp/hangar:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:14318
+        max_request_body_size: 262144
+
+processors:
+  filter/hangar:
+    error_mode: propagate
+    metric_conditions:
+      - 'metric.name != "hangar.disk.free.bytes" and metric.name != "hangar.disk.important.bytes" and metric.name != "hangar.disk.transition"'
+      - 'metric.type != METRIC_DATA_TYPE_GAUGE'
+      - 'datapoint.flags != 0'
+      - 'Len(datapoint.exemplars) > 0'
+      - 'resource.attributes["telemetry.synthetic"] != nil and IsBool(resource.attributes["telemetry.synthetic"]) == false'
+      - 'datapoint.value_double != 0.0 or datapoint.value_int < 0'
+      - 'metric.name == "hangar.disk.transition" and datapoint.value_int > 3'
+  transform/mark:
+    error_mode: propagate
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(datapoint.attributes["hangar.rebuild"], true)
+  groupbyattrs/rebuild:
+    keys: [hangar.rebuild]
+  transform/clean:
+    error_mode: propagate
+    metric_statements:
+      - context: resource
+        statements:
+          - set(resource.schema_url, "")
+          - set(resource.dropped_attributes_count, 0)
+          - set(resource.attributes["telemetry.synthetic"], false) where resource.attributes["telemetry.synthetic"] == nil
+          - keep_keys(resource.attributes, ["telemetry.synthetic"])
+      - context: scope
+        statements:
+          - set(scope.name, "")
+          - set(scope.version, "")
+          - set(scope.schema_url, "")
+          - set(scope.dropped_attributes_count, 0)
+          - delete_matching_keys(scope.attributes, ".*")
+      - context: metric
+        statements:
+          - set(metric.description, "")
+          - set(metric.unit, "")
+          - delete_matching_keys(metric.metadata, ".*")
+      - context: datapoint
+        statements:
+          - delete_matching_keys(datapoint.attributes, ".*")
+
+exporters:
+  file/fixture:
+    path: ./sanitized.json
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics/hangar:
+      receivers: [otlp/hangar]
+      processors: [filter/hangar, transform/mark, groupbyattrs/rebuild, transform/clean]
+      exporters: [file/fixture]
