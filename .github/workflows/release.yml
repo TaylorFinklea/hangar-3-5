@@ -1,0 +1,86 @@
+name: CLI release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Unused CLI version tag (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+      publish:
+        description: Request production approval to publish
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  verify:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+      wheel: ${{ steps.package.outputs.wheel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: dist
+      - name: Verify wheel and unused CLI tag
+        id: package
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          python3 .github/check_release.py "$TAG" >> "$GITHUB_OUTPUT"
+          refs=$(git ls-remote --tags origin "refs/tags/$TAG")
+          if [[ -n "$refs" ]]; then echo "Tag already exists"; exit 1; fi
+      - name: Record candidate for review
+        env:
+          HASH: ${{ steps.package.outputs.sha256 }}
+          WHEEL: ${{ steps.package.outputs.wheel }}
+        run: echo "$HASH  $WHEEL at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheel
+          path: dist
+      - name: Publish the verified wheel and verify the release assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          HASH: ${{ needs.verify.outputs.sha256 }}
+          WHEEL: ${{ needs.verify.outputs.wheel }}
+        run: |
+          echo "$HASH  $WHEEL" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          gh release create "$TAG" --verify-tag --generate-notes "$WHEEL" SHA256SUMS
+          gh release download "$TAG" --dir downloaded
+          cmp SHA256SUMS downloaded/SHA256SUMS
+          cd downloaded
+          sha256sum -c SHA256SUMS

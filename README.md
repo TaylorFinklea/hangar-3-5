@@ -187,3 +187,31 @@ The tests replay synthetic pressure, sleep, recovery and failed writes. A tempor
 The offline evaluation compares the first three rules-based steps with expected actions across five fixtures. Run `python3 -m evals.isolation` to check the installed Codex against a local mock provider without login. The mock requests a tool call and requires the tool host to reject it. Run `python3 -m evals.disk --live` to repeat that check and send one synthetic critical incident through the real investigator using included usage. This measures one case, not general model quality.
 
 Run `python3 -m evals.growth` for size and growth rules on synthetic cache regrowth and a control where only stored models grew. Add `--live` to run up to four included Luna calls with the same prompt and allowed actions, with and without history. No phone alerts are sent. First-hit checks the first inspection choice. Recall counts the three expected actions. Rejected responses leave the pair incomplete. Two cases are a smoke check, not a general quality estimate.
+
+## Release and rollback
+
+The **CLI release** workflow ships the Python wheel only. The optional exporter
+app has its own version and remains locally signed. No deployment to a Mac,
+live evaluation or notification happens in this workflow.
+
+1. Merge the CLI version change in `pyproject.toml` and updated `uv.lock` through
+   a checked pull request. Use an unused stable tag such as `v1.6.0`.
+2. In GitHub Actions, run **CLI release** from `main` with that tag and leave
+   **Request production approval** unchecked. This rehearsal reruns CI, checks
+   the built wheel against the CLI version and reports its SHA-256. It creates
+   no tag or release.
+3. To publish, dispatch again from `main` with the box checked. Review the new
+   run's commit and checksum before approving the `production` job. The owner
+   can approve their own run. Approve within 24 hours of the build or start
+   a fresh run because the wheel artifact expires after one day. The job checks
+   that main has not moved, creates a fresh tag, publishes the tested wheel,
+   checksums and generated notes, then downloads and verifies the assets.
+   If publication stops after tagging, inspect the tag and release before
+   recovering. Never move an existing tag or substitute a different build.
+
+To roll back, stop the login agent if enabled. Download the previous known-good
+wheel and `SHA256SUMS` from the same GitHub Release into an empty directory.
+Run `shasum -a 256 -c SHA256SUMS` there. Only after it passes, run
+`uv tool install --force ./*.whl`, check `hangar-3-5 status` and restart the
+agent if previously enabled. Preserve the local state directory. Before the
+first release, use a known-good source checkout and the CLI installation steps.
