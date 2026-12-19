@@ -29,6 +29,6 @@ select = ["E","F","I","B","UP"]
 
 [dependency-groups]
 dev = [
-    "ruff==0.16.0",
+    "ruff==0.17.7",
     "ty==1.5.0",
 ]
