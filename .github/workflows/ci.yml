@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux checks and wheel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - run: make lint wheel
+      - name: Verify synthetic Collector output
+        run: |
+          curl -fsSL --retry 3 https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.159.0/otelcol-contrib_0.159.0_linux_amd64.tar.gz -o collector.tar.gz
+          echo '9d589f6349f01179957a2052bc7307a99db2efc971e14e00575941a77122eaaf  collector.tar.gz' | sha256sum -c -
+          tar -xzf collector.tar.gz otelcol-contrib
+          uv run --locked python -m evals.collector ./otelcol-contrib
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  macos:
+    name: macOS tests and Swift
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - run: make test eval
+      - run: xcrun swiftc -O macos/main.swift -o "$RUNNER_TEMP/HangarExport"
+      - name: Validate generated launch agent without installing it
+        run: |
+          uv run --locked hangar-3-5 plist > "$RUNNER_TEMP/monitor.plist"
+          plutil -lint "$RUNNER_TEMP/monitor.plist"
