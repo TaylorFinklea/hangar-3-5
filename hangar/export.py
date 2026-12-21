@@ -241,7 +241,7 @@ def once(root, now=None, *, initialize=None, expected_host=None):
         if initialize is not None:
             if os.path.lexists(path):
                 raise ValueError("Already initialized")
-            state = dict.fromkeys(COUNTERS, 0)
+            state: dict[str, int | str] = dict.fromkeys(COUNTERS, 0)
             state.update(host=host_name(initialize), started=started, result="initialized")
             snapshot(root, state)
             inventory.write_json(path, state)

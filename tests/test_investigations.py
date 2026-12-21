@@ -134,6 +134,20 @@ class Investigations(unittest.TestCase):
         flags["rateLimits"]["credits"]["hasCredits"] = False
         self.assertFalse(luna.included(flags))
 
+    def test_missing_cli_pipe_fails_closed_and_reaps_child(self):
+        for missing in ("stdin", "stdout"):
+            with (
+                self.subTest(missing=missing),
+                patch("subprocess.Popen") as spawn,
+                patch("os.killpg") as kill,
+            ):
+                child = spawn.return_value.__enter__.return_value
+                setattr(child, missing, None)
+                with self.assertRaisesRegex(luna.Unavailable, "cli_failed"):
+                    luna.run(["unused"], self.root, threading.Event())
+                kill.assert_called_once()
+                child.wait.assert_called_once()
+
     def test_timeout_and_output_cap(self):
         with self.assertRaisesRegex(luna.Unavailable, "timeout"):
             luna.run(["/bin/sleep", "10"], self.root, threading.Event(), timeout=0.05)

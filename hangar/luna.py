@@ -71,6 +71,8 @@ def run(args, cwd, stop, data="", *, rpc=False, timeout=12):
         stderr=subprocess.DEVNULL,
     ) as proc:
         try:
+            if proc.stdin is None or proc.stdout is None:
+                raise Unavailable("cli_failed")
             proc.stdin.write(payload)
             proc.stdin.flush()
             if not rpc:
