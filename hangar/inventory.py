@@ -65,17 +65,25 @@ def write_json(path, data):
 
 def measure(path, timeout, guard):
     args = ["/usr/bin/du", "-skx", str(path)]
-    options = dict(
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
-    )
+    env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
     if guard is None:
-        return subprocess.run(args, **options, check=False, timeout=timeout)
+        return subprocess.run(
+            args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            check=False,
+            timeout=timeout,
+        )
 
     # nice execs du in-place, so cancellation kills the actual directory walk.
     deadline = time.monotonic() + timeout
-    with subprocess.Popen(["/usr/bin/nice", "-n", "10", *args], **options) as process:
+    with subprocess.Popen(
+        ["/usr/bin/nice", "-n", "10", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+    ) as process:
         try:
             while guard():
                 remaining = deadline - time.monotonic()

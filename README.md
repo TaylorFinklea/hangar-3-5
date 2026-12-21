@@ -170,8 +170,7 @@ make wheel
 ```
 
 Run `make lint` for Ruff, formatting and ty, `make test` for the unit suite or
-`make eval` for both offline evaluations. The ty baseline records nine existing
-diagnostics. Resolve them incrementally and avoid adding new exceptions.
+`make eval` for both offline evaluations. The type check covers the full `hangar` package without a baseline.
 The [synthetic Collector check](integrations/openobserve/README.md#verify-without-a-server)
 requires Collector Contrib 0.159.0.
 

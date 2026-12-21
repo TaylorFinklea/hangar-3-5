@@ -128,6 +128,7 @@ class Investigator:
         if not result:
             self.send_phone("Disk investigation unavailable. Check local disk history.")
         elif not self.stop.is_set():
+            packet = result["packet"]
             self.notify("Disk investigation ready. Run hangar-3-5 explain.")
             action = choices[keys[0]]
             if not keys[0].startswith("review_"):
