@@ -19,6 +19,20 @@ CACHE = [
     ["Ollama models", "measured", 30 * GIB],
 ]
 CASES = {
+    # At the boundary: exactly 1 GiB is large enough to suggest inspection.
+    "cache-boundary": (
+        [15] * 6,
+        [["Swift packages", "measured", GIB]],
+        0,
+        ["review_swift", "check_coverage"],
+    ),
+    # A partial size is unknown even if it dwarfs the complete cache measurement.
+    "partial-cache": (
+        [6],
+        [["Xcode builds", "timeout", 40 * GIB], ["npm", "measured", 2 * GIB]],
+        0,
+        ["pause_writes", "review_npm", "check_coverage"],
+    ),
     "critical": ([6], CACHE, 0, ["pause_writes", "review_go", "check_coverage"]),
     "rapid": ([80] * 60 + [64], [], 0, ["pause_writes", "check_coverage"]),
     "pressure": ([32] * 16, CACHE, 0, ["review_go", "check_coverage"]),
@@ -28,7 +42,16 @@ CASES = {
 
 
 def score(ranked, expected):
-    return sum(key in ranked for key in expected) / len(expected)
+    return sum(key in ranked[:3] for key in expected) / len(expected)
+
+
+def check_baseline(name, ranked, expected):
+    recall = score(ranked, expected)
+    # The size-only critical ranking puts persistent storage before a cache.
+    minimum = 2 / 3 if name == "critical" else 1
+    if recall < minimum:
+        raise ValueError(f"{name}: recall@3 fell to {recall:.3f} (minimum {minimum:.3f})")
+    return recall
 
 
 def replay(name, live=False):
@@ -51,9 +74,11 @@ def replay(name, live=False):
             choices = evidence.options(packet)
             baseline = list(choices)[:3]
             evidence.validate({"ranked": expected}, choices)
+            evidence.validate({"ranked": baseline}, choices)
             if "CANARY" in evidence.request(packet)[0] or not agent.state.peak:
                 raise RuntimeError("Invalid evidence")
-            print(name, "baseline recall@3", round(score(baseline, expected), 2))
+            recall = check_baseline(name, baseline, expected)
+            print(name, "baseline recall@3", round(recall, 2))
             if live:
                 worker.jobs.join()
                 row = investigations.latest(root)
@@ -64,6 +89,7 @@ def replay(name, live=False):
                 explain(root)
                 if score(ranked, expected) != 1:
                     raise RuntimeError("Missed a required recommendation")
+                return score(ranked, expected)
         finally:
             if worker:
                 worker.close()

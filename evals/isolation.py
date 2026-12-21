@@ -9,6 +9,11 @@ from pathlib import Path
 from hangar import evidence, luna
 
 
+def configured_model():
+    command = luna.command("codex", "schema")
+    return command[command.index("-m") + 1]
+
+
 def qualify():
     requests = []
     unsafe_headers = []
@@ -84,7 +89,7 @@ def qualify():
         if (
             any(unsafe_headers)
             or first.get("tools")
-            or first["model"] != "gpt-6-luna"
+            or first["model"] != configured_model()
             or any(mark in json.dumps(requests) for mark in ("CANARY", "/Users/", "/private/"))
             or [t["name"] for t in tools] != ["functions"]
             or [t["name"] for t in tools[0]["tools"]]
