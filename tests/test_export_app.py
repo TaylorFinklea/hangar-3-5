@@ -1,14 +1,35 @@
 """Exercise the isolated entry point with an offline, disposable payload."""
 
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+from hangar import export
+
 
 class AppRunner(unittest.TestCase):
+    def test_exporter_logs_only_fixed_failure_messages(self):
+        source = (Path(__file__).parents[1] / "macos/main.swift").read_text()
+        self.assertIn(f'Logger(subsystem: "{export.APP_ID}"', source)
+        self.assertIn('category: "exporter"', source)
+        calls = re.findall(r'logger\.error\("([A-Za-z ]+)"\)', source)
+        self.assertEqual(source.count("logger."), len(calls))
+        self.assertCountEqual(
+            calls,
+            [
+                "Bundle validation failed",
+                "Bundle validation failed",
+                "Exporter configuration unavailable",
+                "Failed to launch exporter",
+                "Exporter process failed",
+                "Gateway connection failed",
+            ],
+        )
+
     def test_fixed_modes_and_host(self):
         with tempfile.TemporaryDirectory() as temp:
             contents = Path(temp)

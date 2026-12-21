@@ -1,5 +1,6 @@
 import AppKit
 import Network
+import OSLog
 import Security
 
 func validBundle() -> Bool {
@@ -12,15 +13,26 @@ func validBundle() -> Bool {
         == errSecSuccess
 }
 
-guard validBundle() else { exit(78) }
+let logger = Logger(subsystem: "local.hangar-3-5.export.app", category: "exporter")
+
+guard validBundle() else {
+    logger.error("Bundle validation failed")
+    exit(78)
+}
 
 let bundle = Bundle.main
 guard let host = bundle.infoDictionary?["GatewayHost"] as? String,
       let python = bundle.infoDictionary?["PythonRuntime"] as? String,
-      let runner = bundle.url(forResource: "runner", withExtension: "py") else { exit(78) }
+      let runner = bundle.url(forResource: "runner", withExtension: "py") else {
+    logger.error("Exporter configuration unavailable")
+    exit(78)
+}
 
 func runChild(_ mode: String) -> Int32 {
-    guard validBundle() else { return 78 }
+    guard validBundle() else {
+        logger.error("Bundle validation failed")
+        return 78
+    }
     let child = Process()
     child.executableURL = URL(fileURLWithPath: python)
     child.arguments = ["-I", "-S", "-B", runner.path, mode]
@@ -29,7 +41,12 @@ func runChild(_ mode: String) -> Int32 {
     child.standardInput = FileHandle.nullDevice
     child.standardOutput = FileHandle.nullDevice
     child.standardError = FileHandle.nullDevice
-    do { try child.run() } catch { return 70 }
+    do {
+        try child.run()
+    } catch {
+        logger.error("Failed to launch exporter")
+        return 70
+    }
     let queue = DispatchQueue(label: "export.watchdog")
     signal(SIGTERM, SIG_IGN)
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: queue)
@@ -43,7 +60,11 @@ func runChild(_ mode: String) -> Int32 {
         if child.isRunning { kill(child.processIdentifier, SIGKILL) }
     }
     child.waitUntilExit()
-    return child.terminationReason == .exit ? child.terminationStatus : 1
+    let status = child.terminationReason == .exit ? child.terminationStatus : 1
+    if status != 0 {
+        logger.error("Exporter process failed")
+    }
+    return status
 }
 
 switch Array(CommandLine.arguments.dropFirst()) {
@@ -76,6 +97,7 @@ connection.stateUpdateHandler = { state in
     case .waiting:
         label.stringValue = "Waiting for gateway access. Check Local Network permission and Wi-Fi."
     case .failed:
+        logger.error("Gateway connection failed")
         label.stringValue = "Gateway unavailable. Check Local Network access, Wi-Fi and TLS, then reopen."
         DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(1) }
     case .ready:
