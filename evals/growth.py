@@ -77,25 +77,35 @@ def metrics(packet, ranked, expected):
     return int(first == expected[1]), score(ranked, expected)
 
 
+def check_baseline(name, arm, scores):
+    minimum = (0, 2 / 3) if (name, arm) == ("regrowth", "size") else (1, 1)
+    if any(value < floor for value, floor in zip(scores, minimum, strict=True)):
+        raise ValueError(f"{name}/{arm}: first-hit or recall@3 fell below {minimum}")
+
+
 def run(live=False):
     if live:
         qualify()
+    scores = {}
     incomplete = False
     rejected = 0
     for name, target in (("regrowth", "review_go"), ("persistent-only", "review_xcode")):
         pair = fixture(name)
         expected = ["pause_writes", target, "check_coverage"]
         for label, packet in zip(("size", "history"), pair, strict=True):
-            print(
-                name, label, "rules first-hit, recall@3", metrics(packet, rules(packet), expected)
-            )
+            baseline = metrics(packet, rules(packet), expected)
+            check_baseline(name, label, baseline)
+            print(name, label, "rules first-hit, recall@3", baseline)
         if not live:
             continue
         results = []
         for arm, packet in zip(("size", "history"), pair, strict=True):
             try:
                 ranked = luna.investigate(packet, threading.Event())
-                results.append(metrics(packet, ranked, expected))
+                first, recall = metrics(packet, ranked, expected)
+                results.append((first, recall))
+                scores[f"{name}/{arm}/first"] = first
+                scores[f"{name}/{arm}/recall"] = recall
             except (
                 OSError,
                 ValueError,
@@ -115,6 +125,7 @@ def run(live=False):
         print("Invalid or unsupported outputs rejected:", rejected)
     if incomplete:
         raise SystemExit(1)
+    return scores
 
 
 if __name__ == "__main__":
