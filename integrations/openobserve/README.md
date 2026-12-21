@@ -38,6 +38,10 @@ The gateway retains only the synthetic boolean, defaulting to false. No identity
 
 The optional exporter app has its own version (1.5.0). The 1.6.0 monitor adds local health history without changing the disk export contract. You can run the monitor without building this app. The repository contains source only. To use scheduled export, build and sign your own copy on the target Mac.
 
+For app failures, filter Console by subsystem `local.hangar-3-5.export.app` and
+category `exporter`. The app logs fixed failure messages only. Gateway addresses,
+paths, child output and readings stay out of these messages.
+
 First complete initialization above. The builder needs the Swift compiler, one valid Apple Development signing identity and a Python installation whose base prefix contains its matching versioned executable. Check those locally. Keep the identity listing private.
 
 ```sh
