@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from hangar import evidence, idle, investigations, monitor
+from hangar import evidence, idle, inventory, investigations, monitor
 from hangar.__main__ import explain
 from hangar.engine import GIB
 
@@ -18,6 +18,8 @@ CACHE = [
     ["Simulator devices", "timeout", None],
     ["Ollama models", "measured", 30 * GIB],
 ]
+BUILDS = [["Go builds", "measured", 4 * GIB], ["npm", "measured", 2 * GIB]]
+EMPTY = [[name, "measured", 0] for name in inventory.CATEGORIES if name not in ("Go builds", "npm")]
 CASES = {
     # At the boundary: exactly 1 GiB is large enough to suggest inspection.
     "cache-boundary": (
@@ -38,6 +40,75 @@ CASES = {
     "pressure": ([32] * 16, CACHE, 0, ["review_go", "check_coverage"]),
     "stale": ([15] * 6, CACHE, 86400, ["check_coverage"]),
     "untrusted": ([20] * 16, [["CANARY", "measured", 12 * GIB]], 0, ["check_coverage"]),
+    # One byte short of the size threshold.
+    "cache-below-boundary": (
+        [15] * 6,
+        [["Go builds", "measured", 2 * GIB], ["Swift packages", "measured", GIB - 1]],
+        0,
+        ["review_go", "check_coverage", "compare_history"],
+    ),
+    # The age limit is inclusive. One second later every size is unknown.
+    "snapshot-at-limit": (
+        [15] * 6,
+        BUILDS,
+        12 * 3600,
+        ["review_go", "review_npm", "check_coverage"],
+    ),
+    "snapshot-past-limit": (
+        [15] * 6,
+        BUILDS,
+        12 * 3600 + 1,
+        ["check_coverage", "compare_history"],
+    ),
+    # A snapshot from after the incident means the clock moved.
+    "snapshot-in-future": ([15] * 6, BUILDS, -60, ["check_coverage", "compare_history"]),
+    # A measured zero is complete coverage. A single missing folder is not.
+    "measured-zero": (
+        [15] * 6,
+        BUILDS + EMPTY,
+        0,
+        ["review_go", "review_npm", "compare_history"],
+    ),
+    "one-missing": (
+        [15] * 6,
+        BUILDS + EMPTY[:-1] + [[EMPTY[-1][0], "missing", None]],
+        0,
+        ["review_go", "review_npm", "check_coverage"],
+    ),
+    # Exactly 10 GiB is still high, so there is no need to pause writes first.
+    "critical-boundary": (
+        [15] * 5 + [10],
+        BUILDS,
+        0,
+        ["review_go", "review_npm", "check_coverage"],
+    ),
+    # Under 35 GiB for 15 minutes, after losing exactly 15 GiB and then 16 GiB.
+    "loss-at-boundary": (
+        [49] * 45 + [34] * 16,
+        BUILDS,
+        0,
+        ["review_go", "review_npm", "check_coverage"],
+    ),
+    "loss-past-boundary": (
+        [50] * 45 + [34] * 16,
+        BUILDS,
+        0,
+        ["pause_writes", "review_go", "check_coverage"],
+    ),
+    # Persistent storage is worth inspecting when no cache qualifies.
+    "persistent-only": (
+        [6],
+        [["Ollama models", "measured", 30 * GIB], ["npm", "measured", GIB // 2]],
+        0,
+        ["pause_writes", "review_ollama", "check_coverage"],
+    ),
+    # A repeated category makes the whole snapshot untrustworthy.
+    "duplicate-category": (
+        [15] * 6,
+        [*BUILDS, ["Go builds", "measured", 8 * GIB]],
+        0,
+        ["check_coverage", "compare_history"],
+    ),
 }
 
 
