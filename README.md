@@ -98,7 +98,7 @@ On an opening and at most one later critical escalation, Hangar asks Codex to ra
 
 The watcher reserves up to three attempts per rolling 24 hours in `investigations.sqlite3` and retains the latest 50. Failures consume a slot and are never retried by the watcher. Below 1 GiB free or without durable storage it skips dispatch. A failed or interrupted request leaves the local alert intact. If incident history cannot be restored, investigations wait for five minutes of recovery. A forced kill may leave a counted request finishing without a result.
 
-Check `~/.local/bin/codex --version` before enabling investigations. The adapter requires the tested Codex CLI 0.178.0 at `~/.local/bin/codex` and private ChatGPT login storage in `~/.codex/auth.json`. It uses a temporary profile linked to that login, checks the CLI version and feature list, and requires ordinary usage available with no available credits before each call. These are point-in-time checks. A CLI upgrade or an inconclusive check can suspend investigations. Requalify the tool restrictions and usage checks before changing the pins.
+Check `~/.local/bin/codex --version` before enabling investigations. The adapter requires the tested Codex CLI 0.179.0 at `~/.local/bin/codex` and private ChatGPT login storage in `~/.codex/auth.json`. It uses a temporary profile linked to that login, checks the CLI version and feature list, and requires ordinary usage available with no available credits before each call. These are point-in-time checks. A CLI upgrade or an inconclusive check can suspend investigations. Requalify the tool restrictions and usage checks before changing the pins.
 
 ### Optional critical scans and Harness Deck
 

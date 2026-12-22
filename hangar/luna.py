@@ -13,13 +13,14 @@ from pathlib import Path
 from . import evidence, macos
 from .engine import GIB
 
-VERSION = "codex-cli 0.178.0"
-FEATURES = "05061dec3aa882cf8572aeb30db07d77f8bbcbbf2aefbca93a7b46742578b515"
+VERSION = "codex-cli 0.179.0"
+FEATURES = "27a65db6b105a94ec2407111d5fa711df6a758f7d423281b7458f6932778d300"
 DISABLED = """shell_tool unified_exec view_image hooks memories apps plugins browser_use
 computer_use code_mode_host image_generation goals shell_snapshot chronicle incremental_tools
 incremental_tools_legacy sleep_tool default_mode_request_user_input collaboration_modes
 tool_suggest defer_async_user_messaging browser_use_external browser_use_full_cdp_access
-in_app_browser in_app_local_automation remote_plugin model_catalog_lookup"""
+in_app_browser in_app_local_automation remote_plugin model_catalog_lookup
+external_agent_memory_import"""
 CONFIG = (
     "agents.enabled=false",
     'web_search="disabled"',

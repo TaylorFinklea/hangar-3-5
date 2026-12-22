@@ -134,6 +134,11 @@ class Investigations(unittest.TestCase):
         flags["rateLimits"]["credits"]["hasCredits"] = False
         self.assertFalse(luna.included(flags))
 
+    def test_agent_memory_import_stays_disabled(self):
+        # Codex 0.179.0 enables this by default.
+        args = luna.command("codex", "schema")
+        self.assertEqual(args[args.index("external_agent_memory_import") - 1], "--disable")
+
     def test_missing_cli_pipe_fails_closed_and_reaps_child(self):
         for missing in ("stdin", "stdout"):
             with (
