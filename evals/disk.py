@@ -7,7 +7,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from hangar import evidence, history, idle, inventory, investigations, monitor
+from hangar import evidence, idle, inventory, investigations, monitor
 from hangar.__main__ import explain
 from hangar.engine import GIB
 
@@ -40,8 +40,6 @@ CASES = {
     "pressure": ([32] * 16, CACHE, 0, ["review_go", "check_coverage"]),
     "stale": ([15] * 6, CACHE, 86400, ["check_coverage"]),
     "untrusted": ([20] * 16, [["CANARY", "measured", 12 * GIB]], 0, ["check_coverage"]),
-    # The cases below fill all three slots where an extra action would be wrong,
-    # so offering it displaces an expected one and lowers recall.
     # One byte short of the size threshold.
     "cache-below-boundary": (
         [15] * 6,
@@ -53,13 +51,13 @@ CASES = {
     "snapshot-at-limit": (
         [15] * 6,
         BUILDS,
-        history.MAX_AGE,
+        12 * 3600,
         ["review_go", "review_npm", "check_coverage"],
     ),
     "snapshot-past-limit": (
         [15] * 6,
         BUILDS,
-        history.MAX_AGE + 1,
+        12 * 3600 + 1,
         ["check_coverage", "compare_history"],
     ),
     # A snapshot from after the incident means the clock moved.

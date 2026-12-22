@@ -19,9 +19,9 @@ recent loss. To add another, try one at a time.
    says which side of the limit it tests.
 2. Predict the allowed actions before looking at `evidence.options`. A missing
    measurement is unknown, while a measured zero counts as coverage.
-3. If the case should rule an action out, fill all three expected slots or end
-   with `compare_history`. Recall ignores extra actions, so a wrong one is
-   caught only when it pushes an expected action out of the first three.
+3. Recall ignores extra actions. With two expected actions, one wrong action
+   can still fit in the top three. The expired snapshot has two large caches
+   so accepting both would push `compare_history` out of the top three.
 4. Run `make eval`. If the label is rejected, inspect the incident trigger
    and coverage before changing it. Keep real machine data out of fixtures.
 
