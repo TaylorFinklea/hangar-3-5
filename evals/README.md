@@ -11,14 +11,18 @@ and the actions you expect in the first three recommendations.
   completed one. The size of an incomplete row cannot justify a recommendation.
   The critical reading also makes the order of the first action important.
 
-There are seven disk scenarios and two growth scenarios. Add eleven more
-distinct cases to reach twenty. Try one at a time.
+There are eighteen disk scenarios and two growth scenarios. The disk cases
+sit on either side of each limit, such as size, age, coverage, free space and
+recent loss. To add another, try one at a time.
 
-1. Pick one decision boundary. What happens one byte below the first example's
-   size threshold? What does a snapshot just outside the age limit tell you?
-2. Predict the allowed actions before looking at `evidence.options`. Check
-   whether a missing measurement and a measured zero mean the same thing.
-3. Run `make eval`. If the label is rejected, inspect the incident trigger
+1. Pick one decision boundary that no case covers. Give the case a name that
+   says which side of the limit it tests.
+2. Predict the allowed actions before looking at `evidence.options`. A missing
+   measurement is unknown, while a measured zero counts as coverage.
+3. If the case should rule an action out, fill all three expected slots or end
+   with `compare_history`. Recall ignores extra actions, so a wrong one is
+   caught only when it pushes an expected action out of the first three.
+4. Run `make eval`. If the label is rejected, inspect the incident trigger
    and coverage before changing it. Keep real machine data out of fixtures.
 
 ## What blocks a change
