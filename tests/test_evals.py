@@ -1,8 +1,10 @@
 """Regression gates use synthetic results and never contact a model."""
 
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -25,6 +27,45 @@ class OfflineGates(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "Unsupported recommendation"),
         ):
             disk.replay("partial-cache")
+
+    def test_pressure_prohibition_is_separate_from_recall(self):
+        required = ["check_coverage", "review_go"]
+        for extra, prohibited in (("review_ollama", True), ("compare_history", False)):
+            ranked = [*required, extra]
+            self.assertEqual(disk.score(ranked, disk.CASES["pressure"][-1]), 1)
+            with (
+                self.subTest(extra=extra),
+                patch("hangar.macos.available", return_value=40 * disk.GIB),
+                patch("hangar.luna.investigate", return_value=ranked) as model,
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                if prohibited:
+                    with self.assertRaisesRegex(ValueError, "Prohibited.*review_ollama"):
+                        disk.replay("pressure", live=True)
+                else:
+                    self.assertEqual(disk.replay("pressure", live=True), 1)
+                model.assert_called_once()
+                self.assertIn("Luna recall@3 1.0", output.getvalue())
+
+    def test_persistent_storage_allowed_without_an_eligible_cache(self):
+        ranked = disk.CASES["persistent-only"][-1]
+        with (
+            patch("hangar.macos.available", return_value=40 * disk.GIB),
+            patch("hangar.luna.investigate", return_value=ranked),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(disk.replay("persistent-only", live=True), 1)
+
+    def test_growth_rejects_persistent_inspection_with_eligible_cache(self):
+        ranked = ["pause_writes", "review_ollama", "check_coverage"]
+        with (
+            patch.object(growth, "qualify"),
+            patch("hangar.luna.investigate", return_value=ranked),
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaisesRegex(ValueError, "Prohibited.*review_ollama"),
+        ):
+            growth.run(live=True)
+        self.assertIn("regrowth size Luna first-hit, recall@3 (0, 0.666", output.getvalue())
 
     def test_growth_requires_both_metrics(self):
         growth.check_baseline("regrowth", "size", (0, 2 / 3))

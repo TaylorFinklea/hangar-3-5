@@ -116,6 +116,15 @@ def score(ranked, expected):
     return sum(key in ranked[:3] for key in expected) / len(expected)
 
 
+def check_prohibited(ranked, choices):
+    """The model must skip persistent storage when a cache qualifies."""
+    persistent = {"review_" + key for key in evidence.SPECIAL}
+    if any(action.startswith("review_") and action not in persistent for action in choices):
+        for action in ranked:
+            if action in persistent:
+                raise ValueError(f"Prohibited recommendation with an eligible cache: {action}")
+
+
 def check_baseline(name, ranked, expected):
     recall = score(ranked, expected)
     # The size-only critical ranking puts persistent storage before a cache.
@@ -155,12 +164,15 @@ def replay(name, live=False):
                 row = investigations.latest(root)
                 if not row or row[1] != "ready":
                     raise RuntimeError("No validated Luna result")
-                ranked = json.loads(row[2])["ranked"]
-                print("Luna recall@3", round(score(ranked, expected), 2))
+                result = json.loads(row[2])
+                ranked = result["ranked"]
+                recall = score(ranked, expected)
+                print("Luna recall@3", round(recall, 2))
+                check_prohibited(ranked, evidence.options(result["packet"]))
                 explain(root)
-                if score(ranked, expected) != 1:
+                if recall != 1:
                     raise RuntimeError("Missed a required recommendation")
-                return score(ranked, expected)
+                return recall
         finally:
             if worker:
                 worker.close()

@@ -11,7 +11,7 @@ from pathlib import Path
 from hangar import evidence, history, inventory, luna
 from hangar.engine import GIB, State
 
-from .disk import score
+from .disk import check_prohibited, score
 from .isolation import qualify
 
 
@@ -119,6 +119,11 @@ def run(live=False):
                     rejected += 1
                 print(name, arm, type(error).__name__, "incomplete pair, no retry")
                 break
+            try:
+                check_prohibited(ranked, evidence.options(packet))
+            except ValueError as error:
+                print(name, arm, "Luna first-hit, recall@3", (first, recall), error)
+                raise
         if len(results) == 2:
             print(name, "Luna first-hit, recall@3 without/with history", results)
     if live:
