@@ -162,18 +162,51 @@ def options(packet):
     return choices
 
 
+# Rejection reasons. The class name is the diagnostic, so it must never carry model output.
+class InvalidResponseShape(ValueError):
+    pass
+
+
+class RankedNotList(ValueError):
+    pass
+
+
+class InvalidRankedCount(ValueError):
+    pass
+
+
+class NonStringAction(ValueError):
+    pass
+
+
+class UnsupportedAction(ValueError):
+    pass
+
+
+class DuplicateAction(ValueError):
+    pass
+
+
+class PauseWritesNotFirst(ValueError):
+    pass
+
+
 def validate(answer, choices):
     if not isinstance(answer, dict) or set(answer) != {"ranked"}:
-        raise ValueError("Invalid response")
+        raise InvalidResponseShape("Invalid response")
     ranked = answer["ranked"]
-    if (
-        not isinstance(ranked, list)
-        or not 1 <= len(ranked) <= 3
-        or any(type(key) is not str or key not in choices for key in ranked)
-        or len(set(ranked)) != len(ranked)
-        or ("pause_writes" in choices and ranked[0] != "pause_writes")
-    ):
-        raise ValueError("Unsupported recommendation")
+    if not isinstance(ranked, list):
+        raise RankedNotList("Unsupported recommendation")
+    if not 1 <= len(ranked) <= 3:
+        raise InvalidRankedCount("Unsupported recommendation")
+    if any(type(key) is not str for key in ranked):
+        raise NonStringAction("Unsupported recommendation")
+    if any(key not in choices for key in ranked):
+        raise UnsupportedAction("Unsupported recommendation")
+    if len(set(ranked)) != len(ranked):
+        raise DuplicateAction("Unsupported recommendation")
+    if "pause_writes" in choices and ranked[0] != "pause_writes":
+        raise PauseWritesNotFirst("Unsupported recommendation")
     return ranked
 
 
@@ -187,15 +220,23 @@ def request(packet):
     }
     prompt = """Dispatched investigator: task disk (tier: Light, lane: triage)
 Use only the following numeric disk evidence. No tools, files, commands, changes or delegation.
-Rank up to three distinct supported next-step IDs. Return JSON only. Put pause_writes
-first when available. Among rebuildable caches, prioritize the largest measured positive
-change_mib of at least 256 MiB over gap_seconds, then current size. Missing changes are unknown.
-If none qualifies, prioritize the largest current rebuildable cache. Caches include xcode, swift,
-go, homebrew, npm, npx, pnpm, uv, cargo. Keep persistent data (simulators, docker, ollama,
-huggingface) out of the shortlist when a cache is available, regardless of size.
+Return JSON only, with up to three distinct permitted IDs in ranked, highest priority first.
+The order of the evidence and of the permitted IDs does not indicate priority.
+Each review_X ID refers to X in the evidence, and a review is eligible only if its ID is permitted.
+Rebuildable caches are xcode, swift, go, homebrew, npm, npx, pnpm, uv and cargo.
+Persistent data is simulators, docker, ollama and huggingface. If any cache review is permitted,
+persistent reviews are ineligible regardless of size.
+Rank cache reviews with change_mib of at least 256 first, in descending change_mib, breaking ties
+by descending allocated_mib. Growth in change_mib was measured over gap_seconds.
+Rank the remaining cache reviews in descending allocated_mib. If no cache has a qualifying
+change_mib, rank all cache reviews in descending allocated_mib.
+If only persistent reviews are permitted, rank them in descending allocated_mib alone.
+Put pause_writes first when permitted. Reserve one slot for check_coverage when permitted.
+Fill the other slots with the highest-ranked eligible reviews, placed before check_coverage.
+Use compare_history only if a slot is still empty.
 Diagnostic sizes were measured after detection. Idle and fallback sizes are older.
 Do not assume an older cache caused the incident. Missing or partial sizes are unknown.
-Changes cannot establish cause or reclaimable space. If coverage is poor, include
-check_coverage. No further checks. Evidence and permitted IDs follow.
+Missing changes are unknown. Changes cannot establish cause or reclaimable space.
+No further checks. Evidence and permitted IDs follow.
 """
     return prompt + json.dumps([packet, allowed], separators=(",", ":")), schema

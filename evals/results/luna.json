@@ -1,9 +1,9 @@
 {
   "cost": "included",
   "dataset": "61dd7ed5a298808dad76718ae0afbf090a0ada03a699ff007c77a8401bb4e667",
-  "date": "2026-12-23T20:15:57.117729+00:00",
+  "date": "2026-12-24T03:09:44.083358+00:00",
   "model": "gpt-6-luna",
-  "prompt_and_adapter": "4149b599ca8b3b8581df2fbf0190b5f28cbf873ac93011e8a687c732a29684d0",
+  "prompt_and_adapter": "660c97fbd37a1cd049f90d4c31abd186fe56f920c36a271f378efc11413d5463",
   "scores": {
     "critical/recall": 1.0,
     "persistent-only/history/first": 1,

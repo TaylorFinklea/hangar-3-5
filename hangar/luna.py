@@ -13,13 +13,14 @@ from pathlib import Path
 from . import evidence, macos
 from .engine import GIB
 
-VERSION = "codex-cli 0.178.0"
-FEATURES = "05061dec3aa882cf8572aeb30db07d77f8bbcbbf2aefbca93a7b46742578b515"
+VERSION = "codex-cli 0.180.0"
+FEATURES = "43433659d5a45f5622dd2ca9a70b5da622c6d3a7b8638448aa0d13ef35dd0d96"
 DISABLED = """shell_tool unified_exec view_image hooks memories apps plugins browser_use
 computer_use code_mode_host image_generation goals shell_snapshot chronicle incremental_tools
 incremental_tools_legacy sleep_tool default_mode_request_user_input collaboration_modes
 tool_suggest defer_async_user_messaging browser_use_external browser_use_full_cdp_access
-in_app_browser in_app_local_automation remote_plugin model_catalog_lookup"""
+in_app_browser in_app_local_automation remote_plugin model_catalog_lookup
+external_agent_memory_import incremental_exec_tools statsig_gates"""
 CONFIG = (
     "agents.enabled=false",
     'web_search="disabled"',
@@ -55,7 +56,13 @@ def included(result):
 def run(args, cwd, stop, data="", *, rpc=False, timeout=12):
     """Bound all child processes, including a hung login check."""
     env = dict(
-        HOME=str(cwd), CODEX_HOME=str(cwd.parent / "profile"), TMPDIR=str(cwd), PATH="/usr/bin:/bin"
+        HOME=str(cwd),
+        CODEX_HOME=str(cwd.parent / "profile"),
+        TMPDIR=str(cwd),
+        PATH="/usr/bin:/bin",
+        # Without an environment, patches fail before Codex reads the target file.
+        # The read-only sandbox alone reveals paths and whether file contents match.
+        CODEX_EXEC_SERVER_URL="none",
     )
     payload = data.encode()
     if len(payload) > 4096 or stop.is_set():
@@ -164,15 +171,21 @@ def result(raw, packet):
     return evidence.validate(answer, evidence.options(packet))
 
 
-def preflight(cwd, stop):
-    (cwd.parent / "profile").mkdir(mode=0o700)
-    # Fresh private HOME excludes personal instructions, hooks, skills and project config.
+def verify(cwd, stop):
+    """Reject an untested CLI version or feature set. Needs no login."""
     binary = (Path.home() / ".local/bin/codex").resolve(strict=True)
     if run([binary, "--version"], cwd, stop).decode().strip() != VERSION:
         raise Unavailable("cli_version")
     flags = run([binary, "features", "list", *FLAGS], cwd, stop)
     if hashlib.sha256(flags).hexdigest() != FEATURES:
         raise Unavailable("feature_drift")
+    return binary
+
+
+def preflight(cwd, stop):
+    (cwd.parent / "profile").mkdir(mode=0o700)
+    # Fresh private HOME excludes personal instructions, hooks, skills and project config.
+    binary = verify(cwd, stop)
     auth = Path.home() / ".codex/auth.json"
     if (
         not auth.is_file()
