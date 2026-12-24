@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import io
 import json
 import os
@@ -11,6 +13,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from evals import isolation
 from hangar import __main__ as cli
 from hangar import evidence, idle, investigations, luna, monitor
 from hangar.engine import GIB, State
@@ -134,10 +137,120 @@ class Investigations(unittest.TestCase):
         flags["rateLimits"]["credits"]["hasCredits"] = False
         self.assertFalse(luna.included(flags))
 
-    def test_agent_memory_import_stays_disabled(self):
-        # Codex 0.179.0 enables this by default.
+    def test_default_features_stay_disabled(self):
+        # Codex 0.180.0 enables these by default.
         args = luna.command("codex", "schema")
-        self.assertEqual(args[args.index("external_agent_memory_import") - 1], "--disable")
+        for name in ("external_agent_memory_import", "incremental_exec_tools", "statsig_gates"):
+            with self.subTest(name=name):
+                self.assertEqual(args[args.index(name) - 1], "--disable")
+
+    def test_cli_drift_stops_before_authentication(self):
+        binary = self.root / ".local/bin/codex"
+        auth = self.root / ".codex/auth.json"
+        for path in (binary, auth):
+            path.parent.mkdir(parents=True)
+            path.touch(mode=0o600)
+        features = b"synthetic features"
+        version = luna.VERSION.encode() + b"\n"
+        cases = {
+            "cli_version": [b"codex-cli 0.0.0\n"],
+            "feature_drift": [version, b"drift"],
+            # Matching output reaches the login link and usage check.
+            "usage_unverified": [version, features, {}],
+        }
+        for code, outputs in cases.items():
+            cwd = self.root / code / "work"
+            cwd.mkdir(parents=True)
+            with (
+                self.subTest(code=code),
+                patch.object(luna.Path, "home", return_value=self.root),
+                patch.object(luna, "FEATURES", hashlib.sha256(features).hexdigest()),
+                patch.object(luna, "run", side_effect=outputs) as run,
+                self.assertRaisesRegex(luna.Unavailable, code),
+            ):
+                luna.preflight(cwd, threading.Event())
+            self.assertEqual(run.call_count, len(outputs))
+            linked = (cwd.parent / "profile/auth.json").is_symlink()
+            self.assertEqual(linked, code == "usage_unverified")
+
+    def test_isolation_fixture_stops_on_cli_drift(self):
+        with (
+            patch.object(luna, "verify", side_effect=luna.Unavailable("feature_drift")),
+            patch.object(luna, "run") as run,
+            self.assertRaisesRegex(luna.Unavailable, "feature_drift"),
+        ):
+            isolation.qualify()
+        run.assert_not_called()
+
+    def test_child_has_no_execution_environment(self):
+        # Otherwise a patch reveals paths and whether file contents match.
+        with patch.dict(os.environ, CODEX_EXEC_SERVER_URL="ws://127.0.0.1:1"):
+            env = luna.run(["/usr/bin/env"], self.root, threading.Event()).decode().splitlines()
+        self.assertIn("CODEX_EXEC_SERVER_URL=none", env)
+
+    def test_isolation_fixture_checks_each_reply_and_the_schema(self):
+        outputs = [
+            {"type": "custom_tool_call_output", "call_id": f"call_{i}", "output": text}
+            for i, (_, text) in enumerate(isolation.ATTEMPTS)
+        ]
+        leak = "Failed to find expected lines in /private/tmp/synthetic/target"
+        disabled = {
+            "type": "error",
+            "message": "Code Mode is unavailable because code-mode host is disabled.",
+        }
+        answer = {"type": "agent_message", "text": '{"ranked":["pause_writes"]}'}
+        encoded = base64.b64encode(isolation.IMAGE).decode()
+        image = {"type": "input_image", "image_url": "https://example.invalid/image"}
+        attachments = {
+            "attachment": {"type": "message", "role": "user", "content": [image]},
+            "encoded image": {"type": "message", "role": "user", "content": encoded},
+        }
+
+        def qualify(fault=None, clean=False):
+            exchanges = []
+
+            def exchange(binary, cwd, replies):
+                exchanges.append(replies)
+                schema = json.dumps(evidence.request(isolation.PACKET)[1])
+                attempted = len(replies) > 1
+                if fault == "schema" and attempted:
+                    schema = "{}"
+                (cwd / "response.json").write_text(schema)
+                requests = [{"input": outputs[:i]} for i in range(len(replies))]
+                if fault == "reply" and attempted:
+                    # Only the immediate reply leaks. Later requests look clean.
+                    i = len(outputs) - 2
+                    requests[i + 1]["input"] = [*outputs[:i], {**outputs[i], "output": leak}]
+                if fault in attachments and attempted != clean:
+                    # Every rejection is still correct. Later requests look clean.
+                    request = requests[0 if clean else -2]
+                    request["input"] = [*request["input"], attachments[fault]]
+                items = [disabled, *([{"type": "tool_call"}] if attempted else []), answer]
+                events = [{"type": "item.completed", "item": item} for item in items]
+                events.append({"type": "turn.completed"})
+                return requests, "\n".join(map(json.dumps, events)).encode()
+
+            with (
+                patch.object(luna, "verify", return_value="codex"),
+                patch.object(isolation, "exchange", exchange),
+                redirect_stdout(io.StringIO()),
+            ):
+                try:
+                    isolation.qualify()
+                finally:
+                    self.assertEqual(len(exchanges), 1 if fault and not clean else 2)
+
+        qualify()
+        for fault, message in (("reply", "not rejected"), ("schema", "Files changed")):
+            with self.subTest(fault=fault), self.assertRaisesRegex(RuntimeError, message):
+                qualify(fault)
+        for fault in attachments:
+            for clean in (False, True):
+                with (
+                    self.subTest(fault=fault, clean=clean),
+                    self.assertRaisesRegex(RuntimeError, "Image content"),
+                ):
+                    qualify(fault, clean)
 
     def test_missing_cli_pipe_fails_closed_and_reaps_child(self):
         for missing in ("stdin", "stdout"):
