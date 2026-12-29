@@ -1,6 +1,6 @@
 # Hangar 3-5
 
-Hangar 3-5 watches free space on your Mac and alerts you when it falls too low or drops unusually fast. If a build costs you 20 GiB, compare the last two idle scans to see which caches and simulator directories grew. Hangar never deletes your files.
+Hangar 3-5 watches free space on your Mac and alerts you when it falls too low or drops unusually fast. It also alerts you when memory pressure stays high. If a build costs you 20 GiB, compare the last two idle scans to see which caches and simulator directories grew. Hangar never deletes your files.
 
 **macOS · Python 3.11+ · no third-party runtime dependencies · [MIT](LICENSE)**
 
@@ -22,7 +22,7 @@ To start monitoring, run `python3 -m hangar watch`. Leave it running for a minut
 | Component | What it does | Where the data goes |
 | --- | --- | --- |
 | Disk watcher | Checks available space each minute while awake and tracks one incident through recovery | Local SQLite history and Mac notifications |
-| Health sampler | Measures CPU and memory pressure after a saved disk sample, plus hourly battery health | Separate local SQLite history |
+| Health sampler | Measures CPU and memory pressure after a saved disk sample, plus hourly battery health. Alerts on sustained memory pressure | Separate local SQLite history and Mac notifications, with optional ntfy delivery |
 | Idle inventory | Measures selected developer directories when the Mac is quiet | Local snapshots of category totals |
 | Optional investigation | Asks GPT-6 Luna (`gpt-6-luna`) through Codex to rank inspection steps using bounded disk evidence | OpenAI through the Codex CLI, with optional ntfy delivery or local Harness Deck reports |
 | Optional exporter | Replays recent disk readings and incident transitions | Your authenticated gateway and OpenObserve |
@@ -61,7 +61,28 @@ After a successful disk sample, one background worker checks CPU and memory pres
 - Memory pressure comes from the macOS pressure level. It can be normal, warning, critical or unknown.
 - Hourly battery readings show maximum capacity relative to new, cycle count and condition when available. A desktop can report no battery. Compare with the Power section in System Information. Current charge can be different.
 
-These observations stay in `mac-health.sqlite3` in the state folder. Only the last seven days are shown. Each successful health write trims older data and caps the tables at 10,080 minute readings and 168 battery readings. Missing readings are never backfilled. Raw power profiles, device identifiers and process names are never saved. Disk alerts, Luna, ntfy and OpenObserve continue using disk evidence only.
+These observations stay in `mac-health.sqlite3` in the state folder. Only the last seven days are shown. Each successful health write trims older data and caps the tables at 10,080 minute readings and 168 battery readings. Missing readings are never backfilled. Raw power profiles, device identifiers and process names are never saved. Disk alerts, Luna and OpenObserve continue using disk evidence only.
+
+### Memory pressure alerts
+
+`hangar-3-5 watch` alerts on this Mac when macOS reports sustained memory pressure. No flag is needed.
+
+| Event | Trigger | Notification |
+| --- | --- | --- |
+| Warning | Warning or critical pressure for 5 continuous minutes | Mac, plus phone if enabled |
+| Critical | Critical pressure for 1 continuous minute, including during a warning | Mac, plus phone if enabled |
+| Reminder | Pressure persists 15, 30, 60, then every 120 minutes after the previous notice | Mac, plus phone if enabled |
+| Resolved | Normal pressure for 5 continuous minutes | Mac only |
+
+Moving to critical skips the wait and restarts reminders at 15 minutes. Brief dips stay quiet. After 5 continuous minutes at warning, a new critical minute alerts again. Only recovery resets the incident. These 1 and 5 minute checks allow 2 seconds of timing variation between samples.
+
+An unknown reading, sleep, a restart, a clock change or a gap over two minutes restarts the timers without closing the incident. An overdue reminder then waits for fresh evidence, and missed reminders are never replayed. If the clock moves back, the wait is at most the current interval. Sampling runs only after a saved disk sample, so a disk history outage also pauses memory alerts.
+
+When an incident opens or becomes critical, Hangar takes one local snapshot of physical memory footprints for processes your account can read. It combines helper processes and names a broad category, such as browsers or developer tools, only when that category uses at least 2 GiB and 1.5 times the next group. Otherwise the advice is generic. The snapshot is limited to one second and 4,095 processes. Process names, paths, arguments and identifiers are never saved, logged or sent. Hangar never quits an app.
+
+To send these alerts to your phone too, [set up the ntfy topic](#phone-notifications-for-luna) and add `--memory-ntfy` to `watch` or `plist`. It works with or without `--luna` and is separate from `--ntfy`. The message contains the severity, the category if there is one and fixed advice.
+
+Each warning, critical or reminder notice gets at most three attempts. Channels that failed are retried on the next sample, then two samples later. Retries stop when the qualified severity changes, pressure returns to normal or timing is interrupted. One critical reading during a warning does not stop them. The resolved notice gets one attempt. An unconfirmed phone request may still have arrived, so a retry can duplicate it. The incident severity, reminder step and last notice time are saved in `mac-health.sqlite3` before sending. A crash right after that save can lose the notice until the next reminder. If this state can't be read or saved, Hangar logs a warning, skips the phone and keeps alerting on the Mac. Once saved state is readable again, the longer reminder wait is kept unless pressure escalated or recovered in the meantime. A restart during such an outage can repeat a Mac alert or delay one.
 
 ## When you’ll hear from it
 
@@ -123,7 +144,7 @@ Store the bare topic name in your login Keychain using the hidden prompt below. 
 hangar-3-5 test-notification --ntfy
 ```
 
-The test sends one labeled message. Server acceptance does not confirm device receipt. Use `watch --luna --ntfy` or generate the login agent with `plist --luna --ntfy` after unloading any existing watcher. Omit `--ntfy` and reload to disable phone delivery.
+The test sends one labeled message. Server acceptance does not confirm device receipt. For Luna results, use `watch --luna --ntfy` or generate the login agent with `plist --luna --ntfy` after unloading any existing watcher. Omit `--ntfy` and reload to disable phone delivery.
 
 Each claimed investigation gets at most one send attempt. Success includes severity, free space at detection and the first validated recommendation, which may name a storage category and size. When the first step is not an inspection, the first available inspection follows. If the first recommended inspection grew by at least 256 MiB, the message includes its change, interval and age. Failure sends a fixed notice. Skipped and cancelled investigations stay quiet. Routine disk alerts and recovery stay on the Mac. A locked Keychain, network outage or interrupted watcher can lose a phone message. There is no replay. The local alert and saved results work independently.
 
@@ -181,7 +202,7 @@ Swift compilation and launch agent validation. Neither job needs a login, signin
 identity or live gateway. Local signing and installation remain separate because
 the optional exporter uses your gateway configuration and local Python runtime.
 
-The tests replay synthetic pressure, sleep, recovery and failed writes. A temporary database with a one-page SQLite limit exercises disk exhaustion without consuming the rest of your drive. No test requires a model or a server.
+The tests replay synthetic disk and memory pressure, sleep, recovery and failed writes. A temporary database with a one-page SQLite limit exercises disk exhaustion without consuming the rest of your drive. No test requires a model or a server.
 
 The offline evaluation compares the first three rules-based steps with expected actions across eighteen fixtures. See the [worked examples and regression checks](evals/README.md). Run `python3 -m evals.isolation` to check the installed Codex against a local mock provider without login. It first checks the CLI version and feature set. The mock requests a fixed list of code, shell, stdin, image and patch calls, including patches that do and do not match a synthetic file. It requires the exact rejection for each, with no file changes and no test content or paths exposed, then requires a valid answer to pass. It does not attempt the `wait` and `request_user_input_async` tools that Codex also offers, so their behavior is untested. An investigation with any tool call in its output is discarded. Run `python3 -m evals.disk --live` to repeat that check and send one synthetic critical incident through the real investigator using included usage. This measures one case, not general model quality.
 

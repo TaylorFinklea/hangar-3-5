@@ -24,7 +24,7 @@ def size(value):
     return "unknown" if value is None else f"{value / GIB:.2f} GiB"
 
 
-def plist(*, luna=False, ntfy=False, critical_scan=False, reports=False):
+def plist(*, luna=False, ntfy=False, critical_scan=False, reports=False, memory_ntfy=False):
     # Keep the venv executable spelling. Resolving symlinks can bypass the venv.
     return plistlib.dumps(
         {
@@ -39,6 +39,7 @@ def plist(*, luna=False, ntfy=False, critical_scan=False, reports=False):
                 *(["--ntfy"] if ntfy else []),
                 *(["--critical-scan"] if critical_scan else []),
                 *(["--deck"] if reports else []),
+                *(["--memory-ntfy"] if memory_ntfy else []),
             ],
             "KeepAlive": True,
             "ThrottleInterval": 60,
@@ -284,6 +285,11 @@ def main():
             )
         if name in ("watch", "plist"):
             sub.add_argument(
+                "--memory-ntfy",
+                action="store_true",
+                help="also send memory pressure alerts via ntfy.sh, with or without --luna",
+            )
+            sub.add_argument(
                 "--critical-scan",
                 action="store_true",
                 help="allow up to 30 seconds of active-use diagnostics on critical alerts",
@@ -304,7 +310,11 @@ def main():
         if (args.ntfy or args.critical_scan or args.deck) and not args.luna:
             parser.error("--ntfy, --critical-scan and --deck require --luna for monitoring")
         settings = dict(
-            luna=args.luna, ntfy=args.ntfy, critical_scan=args.critical_scan, reports=args.deck
+            luna=args.luna,
+            ntfy=args.ntfy,
+            critical_scan=args.critical_scan,
+            reports=args.deck,
+            memory_ntfy=args.memory_ntfy,
         )
     try:
         if args.command == "watch":
