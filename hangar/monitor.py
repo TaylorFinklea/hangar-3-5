@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from . import health, idle, investigations, macos
+from . import health, idle, investigations, macos, memory
 from .engine import GIB, LEVELS, State
 
 HOME = Path.home() / "Library/Application Support/Hangar 3-5"
@@ -121,13 +121,15 @@ class Monitor:
             db.close()
 
 
-def run(root=HOME, *, luna=False, ntfy=False, critical_scan=False, reports=False):
+def run(
+    root=HOME, *, luna=False, ntfy=False, critical_scan=False, reports=False, memory_ntfy=False
+):
     os.umask(0o077)
     fd = fallback = None
     monitor = None
     investigator = None
     scheduler = idle.Scheduler()
-    sampler = health.Sampler()
+    sampler = health.Sampler(memory.Alerts(ntfy=memory_ntfy))
     try:
         while True:
             started = time.monotonic()

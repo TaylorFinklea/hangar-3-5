@@ -93,15 +93,19 @@ def optional(read):
         return None
 
 
+def prepare(db):
+    for table in (
+        "readings(ts INTEGER PRIMARY KEY, cpu REAL, pressure TEXT)",
+        "battery(ts INTEGER PRIMARY KEY, state TEXT, capacity INTEGER, cycles INTEGER, "
+        "condition TEXT)",
+        "memory_incident(id INTEGER PRIMARY KEY, severity TEXT, step INTEGER, noticed INTEGER)",
+    ):
+        db.execute("CREATE TABLE IF NOT EXISTS " + table)
+
+
 def save(root, now, cpu, level, power):
     with closing(sqlite3.connect(root / DB, timeout=1)) as db, db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS readings(ts INTEGER PRIMARY KEY, cpu REAL, pressure TEXT)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS battery(ts INTEGER PRIMARY KEY, state TEXT, "
-            "capacity INTEGER, cycles INTEGER, condition TEXT)"
-        )
+        prepare(db)
         db.execute("INSERT OR REPLACE INTO readings VALUES (?,?,?)", (now, cpu, level))
         if power:
             db.execute("INSERT OR REPLACE INTO battery VALUES (?,?,?,?,?)", (now, *power))
@@ -128,17 +132,22 @@ def history(root, now, *, latest=False):
 
 
 class Sampler:
-    def __init__(self):
+    def __init__(self, alerts=None):
+        self.alerts = alerts
         self.previous = self.worker = self.last_power = None
         self.degraded = False
 
     def collect(self, root, report):
+        clock, awake = time.time(), time.clock_gettime(time.CLOCK_UPTIME_RAW)
+        level = optional(pressure)
+        if self.alerts:
+            # Before the slower battery reading and independent of saved readings.
+            self.alerts.observe(root, clock, awake, level, report)
         try:
-            now = int(time.time())
+            now = int(clock)
             current = optional(ticks)
             cpu = utilization(self.previous, current)
             self.previous = current
-            level = optional(pressure)
             power = None
             if self.last_power is None:
                 _, saved = history(root, now, latest=True)
