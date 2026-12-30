@@ -197,9 +197,13 @@ class Durability(Base):
         self.assertEqual(self.outage("critical", 4), [1])
         self.assertEqual(memory.load(self.root), memory.Incident("critical", 3, START))
         self.assertEqual((self.phone, len(self.warnings)), ([], 1))
+        number = self.alerts.incident.opened
         # Two hours after the Mac notice at START + 120, not 15 minutes.
         self.step("critical")
-        self.assertEqual(memory.load(self.root), memory.Incident("critical", 3, START + 120))
+        noticed = START + 120
+        self.assertEqual(
+            memory.load(self.root), memory.Incident("critical", 3, noticed, opened=number)
+        )
         self.assertEqual(self.feed("critical", 120), [116])
         self.assertEqual(len(self.phone), 1)
 
@@ -214,8 +218,12 @@ class Durability(Base):
     def test_escalation_during_read_failure_restarts_backoff(self):
         memory.save(self.root, memory.Incident("warning", 3, START))
         self.assertEqual(self.outage("critical", 2), [1])
+        number = self.alerts.incident.opened
         self.step("critical")
-        self.assertEqual(memory.load(self.root), memory.Incident("critical", 0, START + 120))
+        noticed = START + 120
+        self.assertEqual(
+            memory.load(self.root), memory.Incident("critical", 0, noticed, opened=number)
+        )
 
     def test_relief_during_read_failure_rearms_critical(self):
         memory.save(self.root, memory.Incident("critical", 3, START))
@@ -234,13 +242,16 @@ class Durability(Base):
                 self.setUp()
                 memory.save(self.root, memory.Incident(saved, 3, START))
                 self.outage("warning", before)
+                opened = self.alerts.incident  # The sixth warning opens an incident.
                 with patch.object(memory, "load", side_effect=sqlite3.OperationalError):
                     self.assertEqual(self.feed("critical", 2), [1])
                     noticed = self.now
+                    number = (opened or self.alerts.incident).opened
                     self.assertEqual(self.feed("warning", 6), [])
                 self.step("warning")
                 self.assertEqual(
-                    memory.load(self.root), memory.Incident("warning", expected, noticed)
+                    memory.load(self.root),
+                    memory.Incident("warning", expected, noticed, number),
                 )
                 self.assertEqual(self.feed("warning", 8), [] if expected else [7])
                 self.assertEqual(self.feed("critical", 2), [1])
@@ -543,7 +554,7 @@ class Integration(Base):
 
             save.side_effect = write
             monitor.run(self.root, memory_ntfy=True)
-        alerts.assert_called_once_with(ntfy=True)
+        alerts.assert_called_once_with(ntfy=True, mailer=None)
         self.assertEqual(consider.call_count, 2)
 
     def test_command_line(self):

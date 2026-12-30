@@ -63,8 +63,17 @@ def latest(root, *, before=None):
 
 class Investigator:
     def __init__(
-        self, root, report, notify=macos.notify, *, ntfy=False, critical_scan=False, reports=False
+        self,
+        root,
+        report,
+        notify=macos.notify,
+        *,
+        ntfy=False,
+        critical_scan=False,
+        reports=False,
+        mailer=None,
     ):
+        self.mailer = mailer
         self.critical_scan = critical_scan
         self.reports = reports
         self.ntfy = ntfy
@@ -124,9 +133,11 @@ class Investigator:
             finish(self.root, state.opened, phase, "ready" if result else "unavailable", result)
         except (sqlite3.Error, OSError):
             self.send_phone("Disk investigation could not be saved. Check local disk history.")
+            self.send_dot(state, phase)
             raise
         if not result:
             self.send_phone("Disk investigation unavailable. Check local disk history.")
+            self.send_dot(state, phase)
         elif not self.stop.is_set():
             packet = result["packet"]
             self.notify("Disk investigation ready. Run hangar-3-5 explain.")
@@ -140,6 +151,7 @@ class Investigator:
                 f"{evidence.growth_note(packet, keys)}"
                 f"{action} More on Mac: hangar-3-5 explain"
             )
+            self.send_dot(state, phase, action)
 
         if self.reports and not self.stop.is_set():
             try:
@@ -153,6 +165,11 @@ class Investigator:
         if self.ntfy and not self.stop.is_set() and not phone.publish(message, self.stop):
             if not self.stop.is_set():
                 self.report("Phone delivery unconfirmed. No retry.")
+
+    def send_dot(self, state, phase, advice=None):
+        if self.mailer and not self.stop.is_set():
+            detected, free = state.samples[-1]
+            self.mailer.investigation(state.opened, phase, free, detected, advice)
 
     def close(self):
         self.stop.set()
