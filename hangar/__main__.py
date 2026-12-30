@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from datetime import datetime
 
-from . import evidence, health, history, idle, inventory, investigations, macos, monitor, phone
+from . import dot, evidence, health, history, idle, inventory, investigations, macos, monitor, phone
 from .engine import GIB, LEVELS
 
 LABEL = "local.hangar-3-5.monitor"
@@ -24,7 +24,15 @@ def size(value):
     return "unknown" if value is None else f"{value / GIB:.2f} GiB"
 
 
-def plist(*, luna=False, ntfy=False, critical_scan=False, reports=False, memory_ntfy=False):
+def plist(
+    *,
+    luna=False,
+    ntfy=False,
+    critical_scan=False,
+    reports=False,
+    memory_ntfy=False,
+    dot_email=False,
+):
     # Keep the venv executable spelling. Resolving symlinks can bypass the venv.
     return plistlib.dumps(
         {
@@ -40,6 +48,7 @@ def plist(*, luna=False, ntfy=False, critical_scan=False, reports=False, memory_
                 *(["--critical-scan"] if critical_scan else []),
                 *(["--deck"] if reports else []),
                 *(["--memory-ntfy"] if memory_ntfy else []),
+                *(["--dot-email"] if dot_email else []),
             ],
             "KeepAlive": True,
             "ThrottleInterval": 60,
@@ -283,6 +292,11 @@ def main():
             sub.add_argument(
                 "--ntfy", action="store_true", help="send phone notifications via ntfy.sh"
             )
+            sub.add_argument(
+                "--dot-email",
+                action="store_true",
+                help="email your personal Dot through Gmail, with or without other options",
+            )
         if name in ("watch", "plist"):
             sub.add_argument(
                 "--memory-ntfy",
@@ -315,6 +329,7 @@ def main():
             critical_scan=args.critical_scan,
             reports=args.deck,
             memory_ntfy=args.memory_ntfy,
+            dot_email=args.dot_email,
         )
     try:
         if args.command == "watch":
@@ -331,10 +346,20 @@ def main():
         elif args.command == "plist":
             sys.stdout.buffer.write(plist(**settings))
         elif args.command == "test-notification":
+            failed = False
+            if args.dot_email:
+                outcome = dot.test()
+                failed = outcome != "accepted"
+                if failed:
+                    print(f"Dot email not confirmed. {dot.RESULTS[outcome]}", file=sys.stderr)
+                else:
+                    print("Accepted by Gmail. Check that your Dot received the test.")
+                if not args.ntfy:
+                    return int(failed)
             if args.ntfy:
                 if phone.publish("Test · Hangar 3-5 phone notifications"):
                     print("Accepted by ntfy.sh. Check your phone for the test.")
-                    return 0
+                    return int(failed)
                 print(
                     "Phone delivery unconfirmed. Check Keychain and connectivity.", file=sys.stderr
                 )

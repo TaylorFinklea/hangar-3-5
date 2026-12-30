@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
 
-from . import health, idle, investigations, macos, memory
+from . import dot, health, idle, investigations, macos, memory
 from .engine import GIB, LEVELS, State
 
 HOME = Path.home() / "Library/Application Support/Hangar 3-5"
@@ -40,7 +40,8 @@ def report(message):
 
 
 class Monitor:
-    def __init__(self, root, notify=macos.notify, investigator=None):
+    def __init__(self, root, notify=macos.notify, investigator=None, mailer=None):
+        self.mailer = mailer
         self.investigator = investigator
         self.root = root
         self.notify = notify
@@ -63,6 +64,7 @@ class Monitor:
 
     def tick(self, now, free, estimate=macos.important):
         opening = not self.state.peak
+        opened = self.state.opened  # Recovery clears it.
         event = self.state.observe(now, free)
         reason = self.state.reason or "above recovery threshold for 5 minutes"
         if event or self.state.retry_notice:
@@ -81,6 +83,9 @@ class Monitor:
             if not self.degraded:
                 report(f"History unavailable: {exc}")
             self.degraded = True
+        if event and self.mailer and not self.degraded and not self.state.investigation_hold:
+            opened = self.state.opened if self.state.peak else opened
+            self.mailer.disk(opened, event, reason, free, now)
         if (
             event
             and self.state.peak
@@ -122,14 +127,27 @@ class Monitor:
 
 
 def run(
-    root=HOME, *, luna=False, ntfy=False, critical_scan=False, reports=False, memory_ntfy=False
+    root=HOME,
+    *,
+    luna=False,
+    ntfy=False,
+    critical_scan=False,
+    reports=False,
+    memory_ntfy=False,
+    dot_email=False,
 ):
     os.umask(0o077)
     fd = fallback = None
     monitor = None
     investigator = None
+    mailer = None
+    if dot_email:
+        try:
+            mailer = dot.Mailer(root, report)
+        except RuntimeError:
+            report("Cannot start Dot email. Monitoring locally.")
     scheduler = idle.Scheduler()
-    sampler = health.Sampler(memory.Alerts(ntfy=memory_ntfy))
+    sampler = health.Sampler(memory.Alerts(ntfy=memory_ntfy, mailer=mailer))
     try:
         while True:
             started = time.monotonic()
@@ -149,11 +167,16 @@ def run(
                 if luna:
                     try:
                         investigator = investigations.Investigator(
-                            root, report, ntfy=ntfy, critical_scan=critical_scan, reports=reports
+                            root,
+                            report,
+                            ntfy=ntfy,
+                            critical_scan=critical_scan,
+                            reports=reports,
+                            mailer=mailer,
                         )
                     except (RuntimeError, OSError):
                         report("Cannot start investigator. Monitoring locally.")
-                monitor = Monitor(root, investigator=investigator)
+                monitor = Monitor(root, investigator=investigator, mailer=mailer)
             try:
                 monitor.tick(int(time.time()), macos.available())
                 if not monitor.degraded and fd is not None:
@@ -165,6 +188,8 @@ def run(
     finally:
         if investigator:
             investigator.close()
+        if mailer:
+            mailer.close()
         scheduler.close()
         if fallback is not None:
             os.close(fallback)

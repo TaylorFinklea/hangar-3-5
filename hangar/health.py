@@ -99,8 +99,15 @@ def prepare(db):
         "battery(ts INTEGER PRIMARY KEY, state TEXT, capacity INTEGER, cycles INTEGER, "
         "condition TEXT)",
         "memory_incident(id INTEGER PRIMARY KEY, severity TEXT, step INTEGER, noticed INTEGER)",
+        # Separate so that older versions can still write memory_incident.
+        "memory_identity(id INTEGER PRIMARY KEY, opened INTEGER, noticed INTEGER)",
     ):
         db.execute("CREATE TABLE IF NOT EXISTS " + table)
+    # Older versions replace memory_incident without clearing the number that names it.
+    db.execute(
+        "CREATE TRIGGER IF NOT EXISTS memory_identity_expiry AFTER DELETE ON memory_incident "
+        "BEGIN DELETE FROM memory_identity WHERE id = OLD.id; END"
+    )
 
 
 def save(root, now, cpu, level, power):

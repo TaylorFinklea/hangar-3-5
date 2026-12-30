@@ -2,6 +2,7 @@
 
 import ctypes as c
 import os
+import secrets
 import sqlite3
 import time
 from collections import Counter
@@ -111,6 +112,8 @@ class Incident:
     severity: str
     step: int
     noticed: int
+    # Names the incident in email. Random, because a clock change can repeat a time.
+    opened: int | None = None  # None if it was not recorded.
 
 
 @dataclass
@@ -127,12 +130,16 @@ def load(root):
     if not path.exists() or not path.stat().st_size:
         return None
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-        # Older versions have no incident table.
-        if not db.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_incident'"
-        ).fetchone():
+        # Older versions lack one or both tables.
+        tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master")}
+        if "memory_incident" not in tables:
             return None
         row = db.execute("SELECT severity,step,noticed FROM memory_incident").fetchone()
+        identity = (
+            db.execute("SELECT opened,noticed FROM memory_identity").fetchone()
+            if "memory_identity" in tables
+            else None
+        )
     if row is None:
         return None
     severity, step, noticed = row
@@ -144,29 +151,47 @@ def load(root):
         or not 0 <= noticed < 2**35
     ):
         raise ValueError("invalid memory incident")
-    return Incident(severity, step, noticed)
+    opened, matched = identity or (None, None)
+    if matched != noticed or type(opened) is not int or not 0 <= opened < 2**63:
+        # An older version moved on without updating it. This only affects email.
+        opened = None
+    return Incident(severity, step, noticed, opened)
 
 
 def save(root, incident):
     with closing(sqlite3.connect(root / health.DB, timeout=1)) as db, db:
         health.prepare(db)
         db.execute("DELETE FROM memory_incident")
+        db.execute("DELETE FROM memory_identity")
         if incident:
             db.execute(
                 "INSERT INTO memory_incident VALUES (1,?,?,?)",
                 (incident.severity, incident.step, incident.noticed),
+            )
+            db.execute(
+                "INSERT INTO memory_identity VALUES (1,?,?)", (incident.opened, incident.noticed)
             )
 
 
 class Alerts:
     """One incident until five normal minutes. Timers live in memory, suppression on disk."""
 
-    def __init__(self, *, ntfy=False, notify=macos.notify, publish=phone.publish, inspect=None):
+    def __init__(
+        self,
+        *,
+        ntfy=False,
+        notify=macos.notify,
+        publish=phone.publish,
+        inspect=None,
+        mailer=None,
+    ):
+        self.mailer = mailer
         self.ntfy = ntfy
         self.notify = notify
         self.publish = publish
         self.inspect = inspect or contributor
         self.previous = self.incident = self.pending = None
+        self.recovered = None  # Incident and recovery time until saved and emailed.
         self.since = {}
         self.escalates = ()  # Saved severities that a local critical notice escalated.
         self.loaded = self.dirty = self.degraded = self.failed = self.relieved = False
@@ -209,6 +234,8 @@ class Alerts:
         escalated = saved and saved.severity in self.escalates
         if saved and self.relieved:
             saved.severity = "warning"
+        if saved and local and saved.opened is not None:
+            local.opened = saved.opened
         if not (saved and local):
             self.incident = local or saved
         elif not escalated:
@@ -234,6 +261,8 @@ class Alerts:
         if level is None:
             self.previous = None
             return
+        if level != "normal":
+            self.recovered = None  # Even brief pressure makes an unsent recovery stale.
         for name, current in (
             ("normal", level == "normal"),
             ("elevated", level != "normal"),
@@ -263,7 +292,14 @@ class Alerts:
                 # Recovery also replaces saved state that could not be read.
                 self.incident = None
                 self.loaded = True
+                if incident and incident.opened is not None:
+                    self.recovered = incident.opened, now
                 self.store(root, report)
+            if self.mailer and self.recovered is not None and not self.dirty:
+                # Unsaved recovery could reopen the old incident after a restart.
+                opened, at = self.recovered
+                self.mailer.memory(opened, "resolved", at)
+                self.recovered = None
             if incident:
                 self.notify("RESOLVED · Memory pressure normal for 5 minutes.")
             return
@@ -279,14 +315,18 @@ class Alerts:
 
         if severity:
             fresh = not incident or (severity, incident.severity) == ("critical", "warning")
+            opened = incident.opened if incident else None
+            if opened is None:
+                opened = secrets.randbits(63)
             if fresh:
-                self.incident = Incident(severity, 0, int(now))
+                self.incident = Incident(severity, 0, int(now), opened)
                 if severity == "critical":
                     # Saved critical needs sustained relief first. Later relief keeps the reset.
                     self.escalates = ("warning", "critical") if self.relieved else ("warning",)
             elif incident and now - incident.noticed >= INTERVALS[incident.step]:
                 incident.step = min(incident.step + 1, len(INTERVALS) - 1)
                 incident.noticed = int(now)
+                incident.opened = opened
             else:
                 self.deliver(report)
                 return
@@ -296,6 +336,8 @@ class Alerts:
             if self.ntfy and trusted and not self.dirty:
                 channels.append(self.publish)
             category = self.inspect() if fresh else None
+            if self.mailer and trusted and not self.dirty:
+                self.mailer.memory(opened, severity, now, category, reminder=not fresh)
             self.pending = Notice(severity, text(severity, category, reminder=not fresh), channels)
             self.deliver(report)
 
