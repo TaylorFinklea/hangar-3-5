@@ -2,10 +2,10 @@
 As of 2027-01-01
 
 ## CLI release
-### [now] Prepare the next CLI release
-- The first published wheel includes disk alerts and local health history.
-- The source also includes memory pressure alerts and optional Dot email.
-- Run both hosted checks and verify the release rehearsal before publication.
+### [done] Publish memory alerts and optional Dot email
+- Verified the published wheel and confirmed that monitoring continued with local history intact.
+### [now] Verify delivery to a personal Dot
+- Check that a single test reaches the owner privately before enabling automatic email.
 ### [next] Verify a new Mac installation
 - Confirm fresh disk and health readings and a visible local test notification.
 - Check startup after login with the new installation's interpreter.
@@ -24,15 +24,16 @@ As of 2027-01-01
 - The optional exporter sends disk readings and incident transitions without health history.
 
 ## Needs you
-- Approve publication after reviewing the release rehearsal.
+- Complete Google authorization and confirm the test in your private Dot chat.
 
 ## Recently delivered
-- 2027-01-01 Verified a clean source build, offline tests and an isolated wheel installation.
+- 2027-01-01 Published the CLI with memory alerts and a guide to setting up Dot email.
 - 2026-12-30 Added opt-in Dot email with limits on memory reminders.
 - 2026-12-30 Added sustained memory alerts and recovery notices.
 - 2026-12-23 Verified the first CLI wheel and rollback.
 
 ## Not verified
+- Live Dot email delivery and notification behavior.
 - Login startup, alert timing and live delivery on a replacement Mac.
 - Exporter logging from a newly signed installation.
 - A month of dashboard readings and repeated live investigation rankings.
