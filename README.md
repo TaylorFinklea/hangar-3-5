@@ -4,6 +4,8 @@ Hangar 3-5 watches free space on your Mac and alerts you when it falls too low o
 
 **macOS · Python 3.11+ · no third-party runtime dependencies · [MIT](LICENSE)**
 
+See the [project status](.docs/ai/STATUS.md) for what is done and what comes next. The [manual Dot disk check](docs/dot-disk-check.md) is an operator guide for a one-time, read-only recheck.
+
 ## Try it offline
 
 From the repository root, run these commands with a supported Python interpreter. The first reads local disk capacity. The second replays synthetic incidents in temporary storage, so you can see how the recommendations score without filling your disk or calling a model.
@@ -53,6 +55,32 @@ The foreground watcher takes a sample immediately and once a minute while awake.
 | `hangar-3-5 inventory` | Last automatic inventory, without starting a scan |
 | `hangar-3-5 scan disk` | Allocated space per category and change from the previous manual scan |
 | `hangar-3-5 scan disk --json` | The same measurements in bytes, without file names |
+
+### Start fresh on a new Mac
+
+The published [v1.6.0 release](https://github.com/TaylorFinklea/hangar-3-5/releases/tag/v1.6.0) has disk alerts, health readings and optional Luna investigations. This source is version 1.7.0. It adds [memory pressure alerts](#memory-pressure-alerts) on the Mac, which are on by default, and two options that are off by default. They are `--memory-ntfy` for phone and `--dot-email` for [email to your Dot](#email-alerts-to-your-dot). Check [Releases](https://github.com/TaylorFinklea/hangar-3-5/releases) to see whether v1.7.0 has been published. Until then, install from source to get these alerts.
+
+With [uv](https://docs.astral.sh/uv/) installed, choose one way to install.
+
+- **From source.** Clone the repository and run `uv tool install .` from its root.
+- **From a released wheel.** You don't need a checkout. Download the wheel and `SHA256SUMS` from the same release into a new directory that contains nothing else. From that directory, run the command below. It installs the wheel only if the checksum matches.
+
+```sh
+shasum -a 256 -c SHA256SUMS && uv tool install ./*.whl
+```
+
+Then set up this Mac.
+
+1. Run `hangar-3-5 status` and `hangar-3-5 test-notification`. Let Hangar create its own [state folder](#local-state-and-failure-handling) instead of copying one from another Mac.
+2. Run `hangar-3-5 watch` without flags and check `status` from another terminal. This works offline, and an old Mac can keep running its own copy meanwhile.
+3. Stop the watcher and generate a new [login agent](#optional-login-agent) if you want one. Don't reuse a plist from another Mac, because it contains that Mac's interpreter path.
+4. If this Mac replaces another, unload the old Mac's monitor and any export agent once these checks pass and before you turn on optional delivery here.
+5. Add optional delivery one channel at a time. Store its secrets in this Mac's login Keychain, send its test message and confirm it arrived before adding the flag.
+6. Skip the [exporter](#optional-openobserve-history) unless you need it. After you set up its gateway and initialize it on this Mac, you can run `hangar-export once` by hand. Only scheduled export needs the separate app, which you build and sign on this Mac.
+
+To keep an old Mac's history, stop its monitor and any export agent, then copy the whole state folder to private storage such as an encrypted backup. It records your disk use and alerts, so don't share it. Keep it as an archive, separate from the new Mac's state folder.
+
+Keep the state folder, secrets, generated plists and the built exporter app out of Git. To go back to an earlier version, follow [Release and rollback](#release-and-rollback).
 
 ## Mac health
 
@@ -208,7 +236,7 @@ An email contains the severity, the trigger, free space to 0.1 GiB, fixed advice
 
 ### Turn it off
 
-Omit `--dot-email` and restart the watcher. For the login agent, unload it, generate a new plist without the flag and load that. Do this before going back to a Hangar version without this option, which would refuse to start with the flag. To remove access too, revoke the app in your [Google Account connections](https://myaccount.google.com/connections) and delete the Keychain items.
+Omit `--dot-email` and restart the watcher. For the login agent, unload it, generate a new plist without the flag and load that. To go back to a Hangar version without this option, follow [Release and rollback](#release-and-rollback) instead. To remove access too, revoke the app in your [Google Account connections](https://myaccount.google.com/connections) and delete the Keychain items.
 
 ```sh
 for item in recipient sender client-id client-secret refresh-token; do
@@ -285,7 +313,7 @@ app has its own version and remains locally signed. No deployment to a Mac,
 live evaluation or notification happens in this workflow.
 
 1. Merge the CLI version change in `pyproject.toml` and updated `uv.lock` through
-   a checked pull request. Use an unused stable tag such as `v1.6.0`.
+   a checked pull request. Use an unused stable tag such as `v1.7.0`.
 2. In GitHub Actions, run **CLI release** from `main` with that tag and leave
    **Request production approval** unchecked. This rehearsal reruns CI, checks
    the built wheel against the CLI version and reports its SHA-256. It creates
@@ -299,9 +327,36 @@ live evaluation or notification happens in this workflow.
    If publication stops after tagging, inspect the tag and release before
    recovering. Never move an existing tag or substitute a different build.
 
-To roll back, stop the login agent if enabled. Download the previous known-good
-wheel and `SHA256SUMS` from the same GitHub Release into an empty directory.
-Run `shasum -a 256 -c SHA256SUMS` there. Only after it passes, run
-`uv tool install --force ./*.whl`, check `hangar-3-5 status` and restart the
-agent if previously enabled. Preserve the local state directory. Before the
-first release, use a known-good source checkout and the CLI installation steps.
+### Roll back the CLI
+
+1. Download the previous known-good wheel and `SHA256SUMS` from the same GitHub
+   Release into a new directory that contains nothing else. If no released
+   wheel suits, use a known-good source checkout instead.
+2. Stop any foreground watcher. If the login agent is enabled, unload it and set
+   its plist aside.
+
+   ```sh
+   agent="$HOME/Library/LaunchAgents/local.hangar-3-5.monitor.plist"
+   launchctl bootout "gui/$(id -u)" "$agent"
+   mv -i "$agent" "$HOME/Library/Application Support/Hangar 3-5/monitor-before-rollback.plist"
+   ```
+
+3. Leave the state folder in place. For an extra copy of your history, stop any
+   export agent too and copy the whole folder to private storage, such as an
+   encrypted backup. Don't share it or add it to Git.
+4. From the download directory, verify and install the wheel. For a source
+   checkout, run `uv tool install --force . && hangar-3-5 status` from its root
+   instead. Stop here if any command fails. Only regenerate the login agent
+   after installation and the status check both succeed.
+
+   ```sh
+   shasum -a 256 -c SHA256SUMS && uv tool install --force ./*.whl && hangar-3-5 status
+   ```
+
+5. If the login agent was enabled before, use the
+   [login agent commands](#optional-login-agent) to generate a new plist from
+   this installation and bootstrap it. Add only flags listed by
+   `hangar-3-5 plist --help`. Version 1.6.0 has no `--memory-ntfy` or
+   `--dot-email` and refuses to start with either. Don't restore the old plist,
+   because it can contain flags this version rejects. Restart any export agent
+   you stopped.

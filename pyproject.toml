@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "hangar-3-5"
-version = "1.6.0"
+version = "1.7.0"
 description = "Local disk and health monitoring for macOS"
 readme = "README.md"
 license = "MIT"
